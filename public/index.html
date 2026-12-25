@@ -1,0 +1,16 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Planet Duel server test</title>
+<style>body{font:16px system-ui,sans-serif;background:#0b1833;color:#fff;max-width:560px;margin:0 auto;padding:16px}button,input{font:inherit;padding:10px 14px;margin:4px 4px 4px 0;border-radius:8px;border:1px solid #5b7bb8;background:#1b335f;color:#fff}input{width:8em;text-transform:uppercase}pre{background:#06102a;padding:12px;border-radius:8px;height:300px;overflow:auto;white-space:pre-wrap}</style>
+<h1>Planet Duel server test</h1><p id="s">Connecting</p>
+<p>Open this page in two tabs. Create a room in one, join it in the other, then press Ready in both.</p>
+<div><button id="c">Create room</button><input id="k" placeholder="Code" maxlength="5" aria-label="Room code"><button id="j">Join</button><button id="q">Quick match</button></div>
+<div><button id="r">Ready</button><button data-a="hit">Hit</button><button data-a="crouch">Crouch</button><button data-a="skill">Skill</button><button id="l">Leave</button></div><pre id="o" aria-live="polite"></pre>
+<script src="/socket.io/socket.io.js"></script><script>
+const $ = i => document.getElementById(i), log = (...m) => { $('o').textContent += m.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ') + '\n'; $('o').scrollTop = 1e9; };
+const s = io(), me = { nick: 'Tester', skill: 'fire' }; let at = 0, n = 0, hearts = '';
+const ping = () => { const t = performance.now(); s.emit('ping', r => $('s').textContent = `Connected. Ping ${Math.round(performance.now() - t)} ms. Players here: ${r.players}`); };
+s.on('connect', ping); setInterval(() => s.connected && ping(), 2000); s.on('disconnect', () => $('s').textContent = 'Disconnected');
+s.on('room', r => log('Room', r.code, 'players:', r.seats.filter(Boolean).length, 'ready:', r.seats.filter(q => q && q.ready).length)); s.on('matchStart', m => { hearts = ''; log('Match starts. You are player', String(m.you + 1), 'Player', String(m.first + 1), 'serves.'); });
+s.on('opponentAction', a => log('Rival pressed', a.type)); s.on('sync', m => { const h = m.h.join(' - '); if (h !== hearts) log('Hearts', hearts = h); }); s.on('matchOver', m => log('Winner: player', String(m.winner + 1))); s.on('opponentLeft', () => log('Rival left'));
+const say = r => log(r.ok ? 'OK' : r.error, r.code || ''); $('c').onclick = () => s.emit('createRoom', {}, me, say); $('j').onclick = () => s.emit('joinRoom', $('k').value, me, say); $('q').onclick = () => s.emit('findPublicMatch', me, say); $('r').onclick = () => s.emit('setReady', true); $('l').onclick = () => s.emit('leaveRoom', say);
+document.querySelectorAll('[data-a]').forEach(b => b.onclick = () => s.emit('action', { type: b.dataset.a, n: ++n }, r => { if (!r.ok) log(r.error); }));
+</script></html>
