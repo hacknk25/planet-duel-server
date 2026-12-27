@@ -67,7 +67,7 @@ function Referee({ clock, count }) {
       const cb = typeof a[a.length - 1] === 'function' ? a.pop() : () => {};
       try { f(a, cb); } catch (e) { console.error(name, e.message); cb({ ok: false, error: 'Something went wrong. Please try again.' }); }
     });
-    on('ping', (a, cb) => cb({ t: clock(), players: count() }));
+    on('ping', (a, cb) => cb({ t: clock(), players: count(), emotes: 1 }));
     on('createRoom', ([settings, me], cb) => { leave(sock); const r = open(false, cleanRules(settings)); if (!r) return cb({ ok: false, error: 'The server is full. Please try again soon.' }); sit(r, 0, sock, cleanMe(me)); cb({ ok: true, code: r.code }); tell(r); });
     on('joinRoom', ([code, me], cb) => {
       const t = clock(); tries = tries.filter(x => t - x < 60000); if (tries.length >= 15) return cb({ ok: false, error: 'Too many tries. Wait a minute.' }); tries.push(t);
@@ -94,6 +94,8 @@ function Referee({ clock, count }) {
       m.list.push(p); m.list.sort(Duel.order); seat.at = at; cb({ ok: true, tick: at });
       send(r.seats[1 - i], 'opponentAction', { id: m.id, type: p.k, tick: at, n: p.n, serverTime: t }); settle(r);
     });
+    // a face for the rival, in a duel or after it. Only its number is passed on, and not too often
+    on('emote', ([n]) => { const { room: r, seat } = sock.data, t = clock(); if (!r || !Number.isInteger(n) || n < 0 || n > 99 || t < (seat.emo || -1e9) + 2000) return; seat.emo = t; send(r.seats[1 - r.seats.indexOf(seat)], 'emote', { n }); });
     // a phone that lost its connection for a moment takes its seat again
     on('resume', ([token], cb) => {
       for (const r of rooms.values()) for (const s of r.seats) if (s && typeof token === 'string' && s.token === token) {

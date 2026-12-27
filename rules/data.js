@@ -74,7 +74,7 @@ const CHAPTERS = [
 ];
 const COOL_CHAPTERS = [1, 2, 3, 5, 6, 7, 9, 10]; // level 5 of these shortens the skill cooldown by 1 s
 
-// Dialogue between levels. The opening scene is in wedding.js.
+// Dialogue between levels. The opening is in wedding.js, the ending in ending.js.
 const STORY = {
   c4: [
     { who: 'noctis', name: 'Lord Noctis', text: 'Three planets gone. That knight is coming for us.' },
@@ -85,11 +85,6 @@ const STORY = {
     { who: 'noctis', name: 'Lord Noctis', text: 'Seven planets. Seven! Send me my best warrior.' },
     { who: 'boss9', name: 'Valkor', text: 'I will be waiting inside the storm.' },
     { who: 'hero', name: 'Hero', text: 'Hold on, Lyra. I am almost there.' },
-  ],
-  end: [
-    { who: 'lyra_shock', name: 'Princess Lyra', text: 'You broke ten planets to find me?', named: '{hero}! You broke ten planets to find me?' },
-    { who: 'hero', name: 'Hero', text: 'I would have broken eleven.' },
-    { who: 'lyra_win', name: 'Princess Lyra', text: 'Then let us go home. We have a wedding to finish.' },
   ],
 };
 
