@@ -1,5 +1,6 @@
 // Player accounts: "Continue with Google" and the online save.
 // Nothing personal is kept: only the number Google gives this game for the player, never the Gmail address or real name.
+// Trophies: the server counts them itself, one row for each player (leagues). The phone can read them but never set them.
 // Settings on Render: DATABASE_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET. Without them the duels still work and accounts stay closed.
 //
 // Signing in: the game asks for a ticket (begin) and opens Google in the phone's browser. Google sends the player back here, and
@@ -17,12 +18,14 @@ const TABLES = [
   'CREATE TABLE IF NOT EXISTS sessions (key TEXT PRIMARY KEY, account BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE, used TIMESTAMPTZ NOT NULL DEFAULT now())',
   'CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account)',
   'CREATE TABLE IF NOT EXISTS saves (account BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, rev INTEGER NOT NULL, data TEXT NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT now())',
+  'CREATE TABLE IF NOT EXISTS leagues (account BIGINT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE, n INTEGER NOT NULL, data TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1, at TIMESTAMPTZ NOT NULL DEFAULT now())',
 ];
 
 const page = (title, body) => `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Planet Duel</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0a1428;color:#e8f0ff;font:17px/1.5 system-ui,sans-serif;text-align:center}main{max-width:340px;padding:24px}h1{color:#f3c764;font-size:26px;margin:0 0 10px}a{display:block;margin:22px 0;padding:15px;border-radius:14px;background:#f3c764;color:#2a1600;font-weight:700;text-decoration:none}b.c{display:block;font-size:30px;letter-spacing:.12em;color:#fff}small{color:#a9b8d6}</style><main><h1>${title}</h1>${body}</main></html>`;
 
 // db: { query(text, values) => { rows } }, or null while accounts are closed. base() = this server's own address. google: where Google answers
-function Accounts({ db, id, key, base, clock = Date.now, google = { ask: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token' } }) {
+// cup: the rules for trophies (Cup in rules/referee.js)
+function Accounts({ db, id, key, base, cup: Cup, clock = Date.now, google = { ask: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token' } }) {
   const r = express.Router(), open = !!(db && id && key), tickets = new Map(), states = new Map(), hits = new Map(); let ready = null;
   const q = async (text, values) => { ready ||= (async () => { for (const t of TABLES) await db.query(t); })().catch(e => { ready = null; throw e; }); await ready; return (await db.query(text, values)).rows; };
   const no = (res, code, error) => res.status(code).json({ error });
@@ -83,6 +86,22 @@ function Accounts({ db, id, key, base, clock = Date.now, google = { ask: 'https:
   });
   r.post('/me/out', who, async (req, res) => { await q('DELETE FROM sessions WHERE key = $1', [req.key]); res.json({ ok: true }); });
   r.delete('/me', who, async (req, res) => { await q('DELETE FROM accounts WHERE id = $1', [req.account]); res.json({ ok: true }); });   // takes the save and every signed-in phone with it
+
+  // ---- trophies, for the referee
+  const row = async account => { const [s] = await q('SELECT data, rev FROM leagues WHERE account = $1', [account]); return s && { rev: s.rev, cup: Cup.clean(JSON.parse(s.data)) }; };
+  r.league = {
+    // the player behind a key: { id, cup }. Somebody new here brings at most a few trophies from before signing in
+    async who(k, claim) {
+      if (!open || typeof k !== 'string' || !/^[\w-]{20,100}$/.test(k)) return null; const [s] = await q(`SELECT account FROM sessions WHERE key = $1 AND used > now() - interval '${DAYS} days'`, [sha(k)]); if (!s) return null; let w = await row(s.account);
+      if (!w) { const c = Cup.fresh(Math.min(Cup.SEED, Number.isInteger(claim) && claim > 0 ? claim : 0)); await q('INSERT INTO leagues (account, n, data) VALUES ($1, $2, $3) ON CONFLICT (account) DO NOTHING', [s.account, c.n, JSON.stringify(c)]); w = await row(s.account); }
+      return { id: String(s.account), cup: Cup.roll(w.cup) };
+    },
+    // a duel is decided. Returns the new standing, with change = the trophies won or lost
+    async over(account, won) {
+      for (let k = 0; k < 5; k++) { const w = await row(account); if (!w) return null; const { change, ...c } = Cup.next(w.cup, won), [s] = await q('UPDATE leagues SET n = $3, data = $4, rev = rev + 1, at = now() WHERE account = $1 AND rev = $2 RETURNING rev', [account, w.rev, c.n, JSON.stringify(c)]); if (s) return { ...c, change }; }
+      throw new Error('busy');
+    },
+  };
 
   r.use((e, req, res, next) => { if (e.status >= 400 && e.status < 500) return no(res, e.status, 'bad request'); console.error('accounts:', e.message); no(res, 500, 'busy'); });
   return r;
